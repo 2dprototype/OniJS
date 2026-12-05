@@ -1,3 +1,5 @@
+import win32 from 'win32';
+
 const assert = {
   ok(v, msg) { if (!v) throw new Error(msg || 'assertion failed'); },
   equal(a, b, msg) { if (a !== b) throw new Error(msg || `${a} !== ${b}`); },

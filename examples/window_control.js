@@ -1,10 +1,13 @@
 // Full SDL window control demo (600x420)
+import { canvas } from 'canvas';
+import oni from 'oni';
+
 const W = 600, H = 420;
 canvas.width = W;
 canvas.height = H;
-OniJS.setSize(W, H);
-OniJS.setMinSize(400, 280);
-OniJS.setTitle('OniJS — Window Control (600x420)');
+oni.setSize(W, H);
+oni.setMinSize(400, 280);
+oni.setTitle('OniJS — Window Control (600x420)');
 
 const ctx = canvas.getContext('2d');
 let bordered = true;
@@ -15,15 +18,15 @@ const cursors = ['default', 'pointer', 'crosshair', 'text', 'move'];
 let lastEvent = 'Click a button or press keys (F/B/T/O/C/V)';
 
 const buttons = [
-  { label: 'Fullscreen (F)', x: 24, y: 80, w: 170, h: 42, act: () => OniJS.setFullscreen(!OniJS.isFullscreen()) },
-  { label: 'Borderless (B)', x: 214, y: 80, w: 170, h: 42, act: () => { bordered = !bordered; OniJS.setBordered(bordered); } },
-  { label: 'Always On Top (T)', x: 404, y: 80, w: 170, h: 42, act: () => { topMost = !topMost; OniJS.setAlwaysOnTop(topMost); } },
-  { label: 'Opacity 75%/100% (O)', x: 24, y: 140, w: 170, h: 42, act: () => { opacity = opacity < 0.9 ? 1.0 : 0.75; OniJS.setOpacity(opacity); } },
-  { label: 'Cycle Cursor (C)', x: 214, y: 140, w: 170, h: 42, act: () => { cursorIdx = (cursorIdx + 1) % cursors.length; OniJS.setCursor(cursors[cursorIdx]); } },
-  { label: 'Copy + Paste (V)', x: 404, y: 140, w: 170, h: 42, act: () => { OniJS.setClipboard('Hello from OniJS!'); lastEvent = 'Clipboard: ' + OniJS.getClipboard(); } },
-  { label: 'Minimize', x: 24, y: 200, w: 170, h: 42, act: () => OniJS.minimize() },
-  { label: 'Maximize', x: 214, y: 200, w: 170, h: 42, act: () => OniJS.maximize() },
-  { label: 'Restore 600x420', x: 404, y: 200, w: 170, h: 42, act: () => { OniJS.restore(); OniJS.setSize(600, 420); } },
+  { label: 'Fullscreen (F)', x: 24, y: 80, w: 170, h: 42, act: () => oni.setFullscreen(!oni.isFullscreen()) },
+  { label: 'Borderless (B)', x: 214, y: 80, w: 170, h: 42, act: () => { bordered = !bordered; oni.setBordered(bordered); } },
+  { label: 'Always On Top (T)', x: 404, y: 80, w: 170, h: 42, act: () => { topMost = !topMost; oni.setAlwaysOnTop(topMost); } },
+  { label: 'Opacity 75%/100% (O)', x: 24, y: 140, w: 170, h: 42, act: () => { opacity = opacity < 0.9 ? 1.0 : 0.75; oni.setOpacity(opacity); } },
+  { label: 'Cycle Cursor (C)', x: 214, y: 140, w: 170, h: 42, act: () => { cursorIdx = (cursorIdx + 1) % cursors.length; oni.setCursor(cursors[cursorIdx]); } },
+  { label: 'Copy + Paste (V)', x: 404, y: 140, w: 170, h: 42, act: () => { oni.setClipboard('Hello from OniJS!'); lastEvent = 'Clipboard: ' + oni.getClipboard(); } },
+  { label: 'Minimize', x: 24, y: 200, w: 170, h: 42, act: () => oni.minimize() },
+  { label: 'Maximize', x: 214, y: 200, w: 170, h: 42, act: () => oni.maximize() },
+  { label: 'Restore 600x420', x: 404, y: 200, w: 170, h: 42, act: () => { oni.restore(); oni.setSize(600, 420); } },
 ];
 
 let mx = -1, my = -1;
@@ -85,7 +88,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'o') buttons[3].act();
   else if (k === 'c') buttons[4].act();
   else if (k === 'v') buttons[5].act();
-  else if (k === 'escape') OniJS.quit(0);
+  else if (k === 'escape') oni.quit(0);
   render();
 });
 

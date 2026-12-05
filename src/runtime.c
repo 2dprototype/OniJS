@@ -308,10 +308,14 @@ int oni_run_loop(OniRuntime *o) {
 /* modules                                                              */
 /* ================================================================== */
 
+static bool is_drive_abs(const char *p) {
+    return p && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\');
+}
+
 static bool is_abs_path(const char *p) {
     if (!p || !p[0]) return false;
     if (p[0] == '/' || p[0] == '\\') return true;
-    return ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\');
+    return is_drive_abs(p);
 }
 
 static void normalize_slashes(char *s) {
@@ -351,37 +355,126 @@ static char *path_normalize(const char *base, const char *name) {
     return out;
 }
 
-static char *module_normalize(JSContext *ctx, const char *base, const char *name, void *opaque) {
-    if (name[0] != '.' && !is_abs_path(name)) return js_strdup(ctx, name);
-    char *n = path_normalize(base, name);
-    char *r = js_strdup(ctx, n); free(n);
-    return r;
-}
-
-static bool is_builtin_net_mod(const char *name, const char **out_global) {
+static bool is_builtin_mod(const char *name, const char **out_key) {
     if (!strncmp(name, "node:", 5)) name += 5;
-    static const char *mods[] = { "http", "https", "net", "dgram", "dns", "socket", "ws" };
+    static const char *mods[] = {
+        "canvas", "win32", "sdl", "http", "https", "net", "dgram", "dns", "socket", "ws",
+        "fs", "fs/promises", "os", "path", "oni", "ffi"
+    };
     for (size_t i = 0; i < sizeof mods / sizeof mods[0]; i++) {
-        if (!strcmp(name, mods[i])) { *out_global = mods[i]; return true; }
+        if (!strcmp(name, mods[i])) { if (out_key) *out_key = mods[i]; return true; }
     }
     return false;
 }
 
+static char *module_normalize(JSContext *ctx, const char *base, const char *name, void *opaque) {
+    if (is_builtin_mod(name, NULL)) return js_strdup(ctx, name);
+    if (name[0] == '/' && !is_drive_abs(name)) {
+        char cwd[4096];
+        if (getcwd(cwd, sizeof cwd)) {
+            size_t l = strlen(cwd);
+            snprintf(cwd + l, sizeof cwd - l, "%s", name);
+            char *n = path_normalize("/", cwd);
+            char *r = js_strdup(ctx, n); free(n);
+            return r;
+        }
+    }
+    if (name[0] == '.' || is_drive_abs(name)) {
+        char *n = path_normalize(base, name);
+        char *r = js_strdup(ctx, n); free(n);
+        return r;
+    }
+    /* bare relative path like "lib/script.js": try relative to base, else CWD */
+    char *rel = path_normalize(base, name);
+    FILE *f = fopen(rel, "rb");
+    if (f) { fclose(f); char *r = js_strdup(ctx, rel); free(rel); return r; }
+    free(rel);
+    char cwd[4096];
+    if (getcwd(cwd, sizeof cwd)) {
+        size_t l = strlen(cwd);
+        snprintf(cwd + l, sizeof cwd - l, "/%s", name);
+        char *n = path_normalize("/", cwd);
+        char *r = js_strdup(ctx, n); free(n);
+        return r;
+    }
+    return js_strdup(ctx, name);
+}
+
+static bool is_valid_js_ident(const char *s) {
+    if (!s || !s[0]) return false;
+    if (!((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z') || s[0] == '_' || s[0] == '$')) return false;
+    for (size_t i = 1; s[i]; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$')) return false;
+    }
+    static const char *kw[] = {
+        "default", "delete", "in", "export", "import", "class", "function", "return", "switch", "case",
+        "break", "continue", "for", "while", "do", "if", "else", "try", "catch", "finally", "throw",
+        "new", "typeof", "void", "with", "yield", "await", "const", "let", "var", "true", "false",
+        "null", "this", "super", "enum", "implements", "interface", "package", "private", "protected",
+        "public", "static", "debugger", "extends", "instanceof", "eval", "arguments"
+    };
+    for (size_t i = 0; i < sizeof kw / sizeof kw[0]; i++) if (!strcmp(s, kw[i])) return false;
+    return true;
+}
+
+static JSModuleDef *build_obj_module(JSContext *ctx, const char *name, const char *reg_key, JSValueConst mod) {
+    size_t cap = 4096, len = 0;
+    char *code = malloc(cap);
+    len += (size_t)snprintf(code, cap, "const m = globalThis.__oniModules['%s'];\nexport default m;\n", reg_key);
+    JSPropertyEnum *props = NULL; uint32_t plen = 0;
+    if (JS_IsObject(mod) && JS_GetOwnPropertyNames(ctx, &props, &plen, mod, JS_GPN_STRING_MASK) == 0) {
+        for (uint32_t i = 0; i < plen; i++) {
+            const char *k = JS_AtomToCString(ctx, props[i].atom);
+            if (k && is_valid_js_ident(k)) {
+                size_t need = strlen(k) * 2 + 32;
+                while (len + need >= cap) { cap *= 2; code = realloc(code, cap); }
+                len += (size_t)snprintf(code + len, cap - len, "export const %s = m.%s;\n", k, k);
+            }
+            if (k) JS_FreeCString(ctx, k);
+            JS_FreeAtom(ctx, props[i].atom);
+        }
+        js_free(ctx, props);
+    }
+    JSValue func = JS_Eval(ctx, code, len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(code);
+    if (JS_IsException(func)) return NULL;
+    JSModuleDef *m = JS_VALUE_GET_PTR(func);
+    JS_FreeValue(ctx, func);
+    return m;
+}
+
 static JSModuleDef *module_loader(JSContext *ctx, const char *name, void *opaque, JSValueConst attrs) {
     const char *bmod = NULL;
-    if (is_builtin_net_mod(name, &bmod)) {
-        char code[256];
-        snprintf(code, sizeof code, "const m = globalThis['%s']; export default m;", bmod);
-        JSValue func = JS_Eval(ctx, code, strlen(code), name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-        if (JS_IsException(func)) return NULL;
-        JSModuleDef *m = JS_VALUE_GET_PTR(func);
-        JS_FreeValue(ctx, func);
+    if (is_builtin_mod(name, &bmod)) {
+        JSValue g = JS_GetGlobalObject(ctx);
+        JSValue reg = JS_GetPropertyStr(ctx, g, "__oniModules");
+        JSValue mod = JS_GetPropertyStr(ctx, reg, bmod);
+        JS_FreeValue(ctx, reg); JS_FreeValue(ctx, g);
+        if (JS_IsUndefined(mod) || JS_IsNull(mod)) {
+            JS_FreeValue(ctx, mod);
+            JS_ThrowReferenceError(ctx, "module '%s' is not available on this platform", name);
+            return NULL;
+        }
+        JSModuleDef *m = build_obj_module(ctx, name, bmod, mod);
+        JS_FreeValue(ctx, mod);
+        return m;
+    }
+    size_t nl = strlen(name);
+    if ((nl > 4 && !strcmp(name + nl - 4, ".dll")) || (nl > 3 && !strcmp(name + nl - 3, ".so")) || (nl > 6 && !strcmp(name + nl - 6, ".dylib"))) {
+        JSValue mod = js_ffi_load_plugin(ctx, name);
+        if (JS_IsException(mod)) return NULL;
+        JSValue g = JS_GetGlobalObject(ctx);
+        JSValue reg = JS_GetPropertyStr(ctx, g, "__oniModules");
+        JS_SetPropertyStr(ctx, reg, name, JS_DupValue(ctx, mod));
+        JS_FreeValue(ctx, reg); JS_FreeValue(ctx, g);
+        JSModuleDef *m = build_obj_module(ctx, name, name, mod);
+        JS_FreeValue(ctx, mod);
         return m;
     }
     size_t len;
     uint8_t *src = read_file(name, &len);
     if (!src) { JS_ThrowReferenceError(ctx, "could not load module '%s'", name); return NULL; }
-    size_t nl = strlen(name);
     JSValue func;
     if (nl > 5 && !strcmp(name + nl - 5, ".json")) {
         const char *pre = "export default ";
@@ -678,6 +771,8 @@ static void install_globals(OniRuntime *o) {
     js_sdl_init(ctx, g);
     js_win32_init(ctx, g);
     js_net_init(ctx, g);
+    js_fs_os_init(ctx, g);
+    js_ffi_init(ctx, g);
     JS_FreeValue(ctx, g);
 }
 

@@ -488,9 +488,14 @@ def(G, 'fetch', (input, init = {}) => new Promise((res, rej) => {
     request: httpMod.request,
     get: httpMod.get,
   };
-  def(G, 'http', httpMod);
-  def(G, 'https', httpsMod);
-  def(G, 'ws', { WebSocket, WebSocketServer: class extends SimpleEmitter {
+  const M = (G.__oniModules = Object.create(null));
+  if ('win32' in G) { M.win32 = G.win32; delete G.win32; }
+  if ('sdl' in G) { M.sdl = G.sdl; delete G.sdl; }
+  if ('__oniFfi' in G) { M.ffi = G.__oniFfi; }
+
+  M.http = httpMod;
+  M.https = httpsMod;
+  M.ws = { WebSocket, WebSocketServer: class extends SimpleEmitter {
     constructor(opts = {}) {
       super();
       this._srv = makeHttpServer(null, null);
@@ -499,8 +504,7 @@ def(G, 'fetch', (input, init = {}) => new Promise((res, rej) => {
     }
     address() { return this._srv.address(); }
     close(cb) { this._srv.close(cb); }
-  } });
-  def(G, 'WebSocketServer', G.ws.WebSocketServer);
+  } };
 
   const netMod = {
     createServer(onConn) {
@@ -563,9 +567,9 @@ def(G, 'fetch', (input, init = {}) => new Promise((res, rej) => {
     isIP: (s) => netMod.isIPv4(s) ? 4 : netMod.isIPv6(s) ? 6 : 0,
     interfaces: () => Net.getInterfaces(),
   };
-  def(G, 'net', netMod);
+  M.net = netMod;
 
-  def(G, 'dgram', {
+  M.dgram = {
     createSocket(type = 'udp4') {
       const v6 = type === 'udp6';
       const sock = new SimpleEmitter();
@@ -590,14 +594,14 @@ def(G, 'fetch', (input, init = {}) => new Promise((res, rej) => {
       sock.close = (cb) => { if (sock._id) Net.udpClose(sock._id); sock.emit('close'); if (cb) queueMicrotask(cb); };
       return sock;
     },
-  });
+  };
 
-  def(G, 'dns', {
+  M.dns = {
     lookup: (host, family = 0) => Promise.resolve((Net.dnsLookup(String(host), family) || [])[0] || null),
     resolve: (host, family = 0) => Promise.resolve(Net.dnsLookup(String(host), family) || []),
-  });
+  };
 
-  def(G, 'socket', {
+  M.socket = {
     AF_INET: Net.AF_INET, AF_INET6: Net.AF_INET6, SOCK_STREAM: Net.SOCK_STREAM, SOCK_DGRAM: Net.SOCK_DGRAM,
     create: (af = Net.AF_INET, type = Net.SOCK_STREAM, proto = 0) => Net.sockCreate(af, type, proto),
     bind: (fd, host, port) => Net.sockBind(fd, host, port),
@@ -610,7 +614,176 @@ def(G, 'fetch', (input, init = {}) => new Promise((res, rej) => {
     setReuseAddr: (fd, yes = true) => Net.sockSetReuseAddr(fd, yes),
     setNonBlocking: (fd) => Net.sockSetNonBlocking(fd),
     port: (fd) => Net.sockPort(fd),
-  });
+  };
+
+  /* ---------------------------------------------------------------- fs, fs/promises, os, path */
+  const Fs = G.__oniFs;
+  const Os = G.__oniOs;
+  const _info = N.info();
+  const isWin = _info.os === 'win32';
+  const sep = isWin ? '\\' : '/';
+  const pathMod = {
+    sep,
+    delimiter: isWin ? ';' : ':',
+    isAbsolute(p) {
+      p = String(p);
+      return p.startsWith('/') || p.startsWith('\\') || (isWin && /^[A-Za-z]:[\\/]/.test(p));
+    },
+    normalize(p) {
+      p = String(p).replace(/\\/g, '/');
+      const drive = isWin && /^[A-Za-z]:/.test(p) ? p.slice(0, 2) : '';
+      if (drive) p = p.slice(2);
+      const abs = p.startsWith('/');
+      const segs = [];
+      for (const s of p.split('/')) {
+        if (!s || s === '.') continue;
+        if (s === '..') { if (segs.length && segs[segs.length - 1] !== '..') segs.pop(); else if (!abs) segs.push('..'); }
+        else segs.push(s);
+      }
+      const out = (drive ? drive : '') + (abs ? '/' : '') + segs.join('/');
+      return (isWin ? out.replace(/\//g, '\\') : out) || (abs ? sep : '.');
+    },
+    join(...parts) { return pathMod.normalize(parts.filter((x) => x !== '' && x != null).join('/')); },
+    resolve(...parts) {
+      let cur = N.cwd();
+      for (const p of parts) {
+        if (!p) continue;
+        cur = pathMod.isAbsolute(p) ? p : cur + '/' + p;
+      }
+      return pathMod.normalize(cur);
+    },
+    dirname(p) {
+      p = String(p).replace(/[\\/]+$/, '');
+      const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+      if (i < 0) return '.';
+      if (i === 0) return sep;
+      return p.slice(0, i);
+    },
+    basename(p, ext) {
+      p = String(p).replace(/[\\/]+$/, '');
+      const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+      let b = i >= 0 ? p.slice(i + 1) : p;
+      if (ext && b.endsWith(ext)) b = b.slice(0, b.length - ext.length);
+      return b;
+    },
+    extname(p) {
+      const b = pathMod.basename(p);
+      const i = b.lastIndexOf('.');
+      return i > 0 ? b.slice(i) : '';
+    },
+    parse(p) {
+      const dir = pathMod.dirname(p), base = pathMod.basename(p), ext = pathMod.extname(p);
+      return { root: pathMod.isAbsolute(p) ? (isWin && /^[A-Za-z]:/.test(p) ? p.slice(0, 3) : sep) : '', dir, base, ext, name: ext ? base.slice(0, -ext.length) : base };
+    },
+    format(o) { return (o.dir ? o.dir + sep : '') + (o.base || (o.name || '') + (o.ext || '')); },
+    relative(from, to) {
+      const a = pathMod.resolve(from).replace(/\\/g, '/').split('/').filter(Boolean);
+      const b = pathMod.resolve(to).replace(/\\/g, '/').split('/').filter(Boolean);
+      let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      return [...Array(a.length - i).fill('..'), ...b.slice(i)].join(sep) || '.';
+    },
+  };
+  M.path = pathMod;
+
+  function wrapStat(s) {
+    return {
+      ...s,
+      isFile: () => s.isFile,
+      isDirectory: () => s.isDirectory,
+      isSymbolicLink: () => false,
+    };
+  }
+  function rmRec(p, opts = {}) {
+    if (!Fs.exists(p)) { if (opts.force) return; throw new Error('ENOENT: ' + p); }
+    const st = Fs.stat(p);
+    if (st.isDirectory) {
+      if (!opts.recursive) throw new Error('EISDIR: ' + p);
+      for (const name of Fs.readdir(p, false)) rmRec(pathMod.join(p, name), opts);
+      Fs.rmdir(p);
+    } else {
+      Fs.unlink(p);
+    }
+  }
+  const fsPromises = {
+    readFile: async (p, o) => fsMod.readFileSync(p, o),
+    writeFile: async (p, d, o) => fsMod.writeFileSync(p, d, o),
+    appendFile: async (p, d, o) => fsMod.appendFileSync(p, d, o),
+    stat: async (p) => fsMod.statSync(p),
+    lstat: async (p) => fsMod.lstatSync(p),
+    readdir: async (p, o) => fsMod.readdirSync(p, o),
+    mkdir: async (p, o) => fsMod.mkdirSync(p, o),
+    rmdir: async (p, o) => fsMod.rmdirSync(p, o),
+    rm: async (p, o) => fsMod.rmSync(p, o),
+    unlink: async (p) => fsMod.unlinkSync(p),
+    rename: async (a, b) => fsMod.renameSync(a, b),
+    copyFile: async (a, b) => fsMod.copyFileSync(a, b),
+    realpath: async (p) => fsMod.realpathSync(p),
+    chmod: async (p, m) => fsMod.chmodSync(p, m),
+    access: async (p) => fsMod.accessSync(p),
+  };
+  const fsMod = {
+    constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
+    promises: fsPromises,
+    existsSync: (p) => Fs.exists(String(p)),
+    readFileSync(p, opts) {
+      const ab = Fs.readFile(String(p));
+      const enc = typeof opts === 'string' ? opts : opts?.encoding;
+      const u8 = new Uint8Array(ab);
+      return enc ? N.utf8Decode(u8) : u8;
+    },
+    writeFileSync: (p, d) => Fs.writeFile(String(p), d),
+    appendFileSync: (p, d) => Fs.appendFile(String(p), d),
+    statSync: (p) => wrapStat(Fs.stat(String(p))),
+    lstatSync: (p) => wrapStat(Fs.stat(String(p))),
+    readdirSync(p, opts) {
+      const wt = !!(opts && opts.withFileTypes);
+      const list = Fs.readdir(String(p), wt);
+      return wt ? list.map((e) => ({ name: e.name, isFile: () => e.isFile, isDirectory: () => e.isDirectory, isSymbolicLink: () => false })) : list;
+    },
+    mkdirSync: (p, opts) => Fs.mkdir(String(p), !!(opts && opts.recursive)),
+    rmdirSync: (p, opts) => opts?.recursive ? rmRec(String(p), opts) : Fs.rmdir(String(p)),
+    rmSync: (p, opts) => rmRec(String(p), opts),
+    unlinkSync: (p) => Fs.unlink(String(p)),
+    renameSync: (a, b) => Fs.rename(String(a), String(b)),
+    copyFileSync: (a, b) => Fs.copyFile(String(a), String(b)),
+    realpathSync: (p) => Fs.realpath(String(p)),
+    chmodSync: (p, m) => Fs.chmod(String(p), m | 0),
+    accessSync(p) { if (!Fs.exists(String(p))) throw new Error('ENOENT: ' + p); },
+    openSync: (p, flags = 'r') => Fs.open(String(p), String(flags)),
+    readSync: (fd, buf, offset = 0, length = buf.byteLength) => {
+      const ab = Fs.read(fd, length);
+      const src = new Uint8Array(ab);
+      buf.set(src, offset);
+      return src.length;
+    },
+    writeSync: (fd, data) => Fs.write(fd, data),
+    closeSync: (fd) => Fs.close(fd),
+  };
+  M.fs = fsMod;
+  M['fs/promises'] = fsPromises;
+
+  M.os = {
+    EOL: isWin ? '\r\n' : '\n',
+    devNull: isWin ? '\\\\.\\nul' : '/dev/null',
+    platform: () => _info.os,
+    arch: () => _info.arch,
+    type: () => isWin ? 'Windows_NT' : _info.os === 'darwin' ? 'Darwin' : 'Linux',
+    release: () => Os.release(),
+    version: () => Os.release(),
+    machine: () => _info.arch === 'x64' ? 'x86_64' : _info.arch,
+    hostname: () => Os.hostname(),
+    homedir: () => Os.homedir(),
+    tmpdir: () => Os.tmpdir(),
+    cpus: () => Os.cpus(),
+    totalmem: () => Os.mem().total,
+    freemem: () => Os.mem().free,
+    uptime: () => Os.uptime(),
+    loadavg: () => [0, 0, 0],
+    userInfo: () => Os.userInfo(),
+    networkInterfaces: () => Net.getInterfaces(),
+    endianness: () => 'LE',
+    constants: { signals: { SIGINT: 2, SIGTERM: 15 } },
+  };
 }
 
 /* ---------------------------------------------------------------- timing, process */
@@ -642,11 +815,30 @@ class Image extends EventTarget {
   set src(v) {
     this._src = String(v); this.complete = false; def(this, '_bitmap', null);
     const token = (this._tok = (this._tok || 0) + 1);
-    setTimeout(() => {
+    const finish = (bytes) => {
       if (token !== this._tok) return;
-      try { def(this, '_bitmap', N.decodeImage(loadBytes(this._src))); this.complete = true; this.dispatchEvent(new Event('load')); }
-      catch (e) { this.complete = true; const ev = new Event('error'); ev.error = e; this.dispatchEvent(ev); if (!this.onerror && !(this._l && this._l.error)) reportError(new Error('Image load failed: ' + this._src + ' (' + e.message + ')')); }
-    }, 0);
+      def(this, '_bitmap', N.decodeImage(bytes));
+      this.complete = true;
+      this.dispatchEvent(new Event('load'));
+    };
+    const fail = (e) => {
+      if (token !== this._tok) return;
+      this.complete = true;
+      const ev = new Event('error'); ev.error = e;
+      this.dispatchEvent(ev);
+      if (!this.onerror && !(this._l && this._l.error)) reportError(new Error('Image load failed: ' + this._src + ' (' + e.message + ')'));
+    };
+    if (/^https?:\/\//i.test(this._src)) {
+      fetch(this._src).then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.bytes();
+      }).then(finish).catch(fail);
+    } else {
+      setTimeout(() => {
+        if (token !== this._tok) return;
+        try { finish(loadBytes(this._src)); } catch (e) { fail(e); }
+      }, 0);
+    }
   }
   get width() { return this._bitmap ? this._bitmap.width : this._w || 0; } get height() { return this._bitmap ? this._bitmap.height : this._h || 0; }
   get naturalWidth() { return this._bitmap ? this._bitmap.width : 0; } get naturalHeight() { return this._bitmap ? this._bitmap.height : 0; }
@@ -844,4 +1036,25 @@ def(G, 'OniJS', Object.freeze({
   getDisplayScale: () => N.getDisplayScale(),
   eval: (code, filename = '<eval>') => N.evalScript(String(code), String(filename)),
 }));
+
+G.__oniModules.oni = G.OniJS;
+G.__oniModules.canvas = {
+  get canvas() { return screenCanvas(); },
+  Canvas: HTMLCanvasElement,
+  OffscreenCanvas,
+  Path2D,
+  ImageData,
+  Image,
+  HTMLImageElement: Image,
+  ImageBitmap,
+  DOMMatrix,
+  FontFace,
+  createImageBitmap,
+  loadImage: (src) => new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = (e) => rej(e?.error || new Error('Failed to load image: ' + src));
+    img.src = src;
+  }),
+};
 })(globalThis);

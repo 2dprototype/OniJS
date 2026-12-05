@@ -27,7 +27,7 @@ endif
 endif
 
 QJS_SRC := quickjs.c dtoa.c libregexp.c libunicode.c
-SRC := src/main.c src/runtime.c src/js_canvas.c src/js_sdl.c src/js_win32.c src/image_io.c \
+SRC := src/main.c src/runtime.c src/js_canvas.c src/js_sdl.c src/js_win32.c src/js_net.c src/js_fs_os.c src/js_ffi.c src/image_io.c \
        src/canvas/path.c src/canvas/stroke.c src/canvas/raster.c src/canvas/paint.c src/canvas/context.c src/canvas/font.c \
        src/platform/platform_null.c src/platform/platform_sdl.c
 GEN := $(BUILD)/gen_fonts_regular.c $(BUILD)/gen_fonts_bold.c $(BUILD)/gen_bootstrap.c

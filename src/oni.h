@@ -70,6 +70,13 @@ void js_net_shutdown(JSContext *ctx);
 bool js_net_has_active(void);
 void js_net_poll(int timeout_ms);
 
+/* js_fs_os.c */
+void js_fs_os_init(JSContext *ctx, JSValue global);
+
+/* js_ffi.c */
+void js_ffi_init(JSContext *ctx, JSValue global);
+JSValue js_ffi_load_plugin(JSContext *ctx, const char *path);
+
 /* embedded bootstrap */
 extern const unsigned char oni_bootstrap_js[]; extern const unsigned long oni_bootstrap_js_len;
 #endif

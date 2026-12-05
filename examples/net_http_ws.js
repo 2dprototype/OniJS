@@ -2,6 +2,8 @@
 import http from 'http';
 import ws from 'ws';
 
+console.log(http)
+
 const server = http.createServer((req, res) => {
   if (req.url === '/api/info') {
     res.writeHead(200, { 'Content-Type': 'application/json' });

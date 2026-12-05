@@ -1,4 +1,5 @@
 // Advanced Windows Native GUI showcase (600x420)
+import win32 from 'win32';
 if (!win32) {
   console.error('win32 library is only available on Windows.');
   process.exit(1);

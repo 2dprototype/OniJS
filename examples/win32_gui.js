@@ -1,8 +1,10 @@
 // Native Windows GUI Showcase (600x420)
+import win32 from 'win32';
 if (!win32) {
   console.error('win32 library is only available on Windows.');
   process.exit(1);
 }
+
 
 win32.init();
 const dark = win32.isDarkTheme();
@@ -21,6 +23,7 @@ const fileMenu = win32.createPopupMenu();
 fileMenu.append({
   text: 'Open File...',
   onClick: () => {
+// console.log(win)
     const f = win32.openFileDialog(win, { title: 'Pick a file' });
     if (f) status.setPartText(0, 'Opened: ' + f);
   },

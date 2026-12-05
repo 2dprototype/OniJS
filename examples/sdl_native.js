@@ -1,4 +1,5 @@
 // Pure JS-side SDL3 library (`sdl.*`) demo (600x420)
+import sdl from 'sdl';
 if (!sdl) {
   console.error('This example requires SDL3 support.');
   process.exit(1);

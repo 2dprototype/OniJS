@@ -1,9 +1,12 @@
 // Canvas 2D filters, wordSpacing, small-caps, and high-quality scaling (600x420)
+import { canvas, OffscreenCanvas } from 'canvas';
+import oni from 'oni';
+
 const W = 600, H = 420;
 canvas.width = W;
 canvas.height = H;
-OniJS.setSize(W, H);
-OniJS.setTitle('OniJS — Canvas 2D Filters & Text');
+oni.setSize(W, H);
+oni.setTitle('OniJS — Canvas 2D Filters & Text');
 
 const ctx = canvas.getContext('2d');
 
