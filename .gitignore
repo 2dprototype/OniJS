@@ -1,0 +1,10 @@
+build/
+oni
+oni.exe
+*.o
+*.obj
+*.a
+*.pdb
+gmon.out
+.vscode/
+.vs/

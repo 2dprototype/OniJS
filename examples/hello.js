@@ -1,0 +1,11 @@
+console.log('Hello from OniJS', OniJS.version, { backend: OniJS.backend, nested: { a: [1, 2, 3], m: new Map([[1, 'x']]) } });
+const ctx = canvas.getContext('2d');
+ctx.fillStyle = '#264653'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+const g = ctx.createLinearGradient(0, 0, 800, 600);
+g.addColorStop(0, '#e9c46a'); g.addColorStop(1, '#e76f51');
+ctx.fillStyle = g;
+ctx.beginPath(); ctx.arc(400, 300, 180, 0, Math.PI * 2); ctx.fill();
+ctx.fillStyle = 'white'; ctx.font = 'bold 64px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillText('OniJS', 400, 300);
+setTimeout(() => console.log('timer fired'), 10);
+Promise.resolve().then(() => console.log('microtask'));
