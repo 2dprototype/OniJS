@@ -77,8 +77,14 @@ struct OniPluginAPI {
 
 typedef int (*OniPluginInitFn)(const OniPluginAPI *api, void *ctx, OniVal exports);
 
+#ifdef __cplusplus
+#define ONI_EXTERN_C extern "C"
+#else
+#define ONI_EXTERN_C
+#endif
+
 #define ONI_PLUGIN_INIT(api_var, ctx_var, exports_var) \
-    ONI_EXPORT int oni_plugin_init(const OniPluginAPI *api_var, void *ctx_var, OniVal exports_var)
+    ONI_EXTERN_C ONI_EXPORT int oni_plugin_init(const OniPluginAPI *api_var, void *ctx_var, OniVal exports_var)
 
 #ifdef __cplusplus
 }
