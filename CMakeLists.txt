@@ -81,3 +81,20 @@ endif()
 enable_testing()
 add_test(NAME api    COMMAND oni --headless ${CMAKE_SOURCE_DIR}/tests/api_test.mjs)
 add_test(NAME robust COMMAND oni --headless ${CMAKE_SOURCE_DIR}/tests/robust_test.mjs)
+
+if(WIN32)
+  add_library(oni_gl SHARED plugins/oni_gl.c)
+  set_target_properties(oni_gl PROPERTIES PREFIX "" OUTPUT_NAME "oni_gl")
+  target_include_directories(oni_gl PRIVATE include)
+  target_link_libraries(oni_gl PRIVATE opengl32 gdi32)
+  if(NOT MSVC)
+    target_compile_options(oni_gl PRIVATE -Wall -Wno-unused-function)
+  endif()
+  if(EXISTS "${CMAKE_SOURCE_DIR}/third_party/mesa/opengl32.dll")
+    add_custom_command(TARGET oni_gl POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/third_party/mesa/opengl32.dll"
+        "${CMAKE_SOURCE_DIR}/third_party/mesa/libgallium_wgl.dll"
+        "$<TARGET_FILE_DIR:oni_gl>")
+  endif()
+endif()

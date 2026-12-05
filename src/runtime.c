@@ -421,7 +421,13 @@ static bool is_valid_js_ident(const char *s) {
 static JSModuleDef *build_obj_module(JSContext *ctx, const char *name, const char *reg_key, JSValueConst mod) {
     size_t cap = 4096, len = 0;
     char *code = malloc(cap);
-    len += (size_t)snprintf(code, cap, "const m = globalThis.__oniModules['%s'];\nexport default m;\n", reg_key);
+    len += (size_t)snprintf(code, cap, "const m = globalThis.__oniModules['");
+    for (const char *p = reg_key; *p; p++) {
+        if (len + 8 >= cap) { cap *= 2; code = realloc(code, cap); }
+        if (*p == '\\' || *p == '\'') code[len++] = '\\';
+        code[len++] = *p;
+    }
+    len += (size_t)snprintf(code + len, cap - len, "'];\nexport default m;\n");
     JSPropertyEnum *props = NULL; uint32_t plen = 0;
     if (JS_IsObject(mod) && JS_GetOwnPropertyNames(ctx, &props, &plen, mod, JS_GPN_STRING_MASK) == 0) {
         for (uint32_t i = 0; i < plen; i++) {
