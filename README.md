@@ -1,13 +1,8 @@
 # OniJS
 
-A small JavaScript runtime (think Node/Bun, but for graphics) with a **native, browser-compatible Canvas 2D API**.
-Run `oni app.js` and your script gets a global `canvas` that behaves like an HTML `<canvas>`:
-`getContext('2d')`, `requestAnimationFrame`, `Path2D`, `OffscreenCanvas`, `ImageData`, mouse/keyboard events, and so on.
-Existing browser canvas code should run unchanged.
-
-* **Engine:** C (≈4.5k lines, plus ≈0.5k lines of JS compat layer) — own 2D rasterizer, QuickJS-ng for JavaScript, SDL3 for the window.
-* **Footprint:** 2.3 MB single binary (includes a default font), no other runtime dependencies.
-* **Built for weak hardware:** pure CPU rendering with exact-area antialiasing, dirty-rect presenting, and render-on-demand (an idle window uses ~0 CPU).
+**A small JavaScript runtime for graphics, tools and native GUIs.** Think Node/Bun, but with a built-in, browser-compatible
+**Canvas 2D** instead of a DOM: `oni app.js` gives your script a global `canvas` and the APIs you already know from the browser,
+plus the system access of a server runtime (files, sockets, HTTP/TLS, native libraries) and optional native Windows/SDL3 windows.
 
 ```js
 // hello.js  ->  oni hello.js
@@ -18,131 +13,83 @@ ctx.fillText('OniJS', canvas.width / 2, canvas.height / 2);
 ```
 
 ![showcase](docs/showcase.png)
-*`examples/showcase.js`, rendered headless by OniJS itself.*
+
+## What it is for
+* **Run existing HTML5 canvas code** (games, generative art, charts, demos) outside a browser, in a window or **headless**.
+* **Render images on a server / CI**: `oni --headless --screenshot out.png chart.js`, with no GPU, display or browser.
+* **Lightweight desktop tools and games**: single ~2 MB executable, pure-CPU rendering, idle windows cost ~0 CPU. Built for weak hardware.
+* **Scripted system glue**: `fs`, `os`, `path`, `fetch`, `http(s)` servers, WebSocket, TCP/UDP, DNS, raw sockets.
+* **Native Windows GUIs** from JS (`win32`: windows, Common Controls, menus, tray, dialogs, Mica/dark mode) and **direct SDL3** access (`sdl`).
+* **Call native code**: `ffi.dlopen` any shared library, write C/C++ plugins against a stable header, or use the bundled OpenGL 3.3+ plugin.
+
+## What's inside
+| Layer | Implementation |
+|---|---|
+| JavaScript engine | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) 0.18 (ES2023+, modules, async, BigInt) |
+| 2D engine | own C rasterizer: exact-area analytic antialiasing, stroker, 26 composite modes, gradients, patterns, shadows, filters, text via stb_truetype |
+| Web compat layer | `src/js/bootstrap.js` (timers, events, `Image`, `fetch`, `document`/`window` shims, ...) embedded in the binary |
+| Networking | Mongoose + mbedTLS (TLS 1.2/1.3, embedded CA bundle) + raw sockets |
+| Window / input | SDL3 (optional) or headless null platform; native Win32 GUI module on Windows |
+| Native interop | `ffi` module + header-only plugin SDK (`include/oni_plugin.h`) + `plugins/oni_gl.c` |
 
 ## Build
-
-### Windows (one command, vendored SDL3 + mbedTLS + Mongoose)
+**Windows** (vendored SDL3 + mbedTLS + Mongoose):
 ```bat
-build.bat                 :: incremental Release build -> build\oni.exe + build\SDL3.dll
-build.bat headless        :: headless-only build (ONI_SDL=OFF)
-build.bat clean           :: remove build\
+build.bat            :: Release build -> build\oni.exe + build\SDL3.dll
+build.bat headless   :: no SDL (ONI_SDL=OFF)
+build.bat clean
 ```
-
-### Linux / macOS
+**Linux / macOS**:
 ```sh
-make                      # headless-capable binary -> ./oni
-make SDL=1 SDL3_PREFIX=/path/to/sdl3-install     # with SDL3 window
-make DEBUG=1              # ASan + UBSan build
-make test                 # run the test suite
+make                                      # headless-capable ./oni
+make SDL=1 SDL3_PREFIX=/path/to/sdl3      # with SDL3 window
+make DEBUG=1                              # ASan + UBSan
+make test
 ```
-CMake is also provided (`cmake -S . -B build -G Ninja -DONI_SDL=ON`).
-
-## Documentation & Examples
-- Full API Reference: [`docs/API.md`](docs/API.md)
-- Examples in `examples/`:
-  - `examples/showcase.js` — Canvas 2D showcase
-  - `examples/filters_canvas.js` — Canvas 2D CSS filters, `wordSpacing`, `small-caps`, bicubic scaling (`600x420`)
-  - `examples/window_control.js` — SDL3 window controls (`600x420`)
-  - `examples/sdl_native.js` — Pure `sdl.*` native SDL3 renderer (`600x420`)
-  - `examples/win32_gui.js` & `examples/win32_advanced.js` — Native Windows GUI (`win32.*`, `600x420`)
-  - `examples/net_http_ws.js` & `examples/net_tcp_udp.js` — HTTP/HTTPS, `fetch`, WebSockets, TCP, UDP, DNS
+CMake also works: `cmake -S . -B build -G Ninja -DONI_SDL=ON`.
 
 ## Usage
-
 ```
-oni [options] script.js|script.mjs [args...]
-  --headless          no window: render offscreen (servers, tests, CI)
-  --size WxH          size of the global `canvas` (default 800x600)
-  --title TEXT        window title
-  --frames N          exit after N animation frames
-  --screenshot FILE   save the global `canvas` as PNG on exit
-  --no-throttle       don't pace requestAnimationFrame (benchmarks)
+oni [options] <script.js|script.mjs> [args...]
+  --headless  --size WxH  --title TEXT  --frames N  --fps N  --screenshot FILE  --no-throttle  -v  -h
 ```
+Scripts run as classic scripts by default; `.mjs` files or files with `import`/`export` run as ES modules.
+Built-in modules: `canvas`, `oni`, `fs`, `fs/promises`, `os`, `path`, `http`, `https`, `ws`, `net`, `dgram`, `dns`, `socket`,
+`sdl`, `win32`, `ffi` — importable with or without a `node:` prefix. Native plugins load with `import x from './plugin.dll'`.
 
-Scripts are classic scripts by default (globals, `this === globalThis`, like a `<script>` tag). A file is treated as an
-ES module when it ends in `.mjs` or has an `import`/`export` statement at the start of a line. Relative and absolute
-imports of `.js/.mjs/.json` work; `import.meta.url/dirname/filename` are set.
+## Documentation
+Everything is in [`docs/`](docs/README.md):
+[CLI](docs/cli.md) · [globals](docs/globals.md) · [`oni`](docs/oni.md) · [Canvas 2D](docs/canvas.md) · [fs/os/path](docs/fs-os-path.md) ·
+[networking](docs/networking.md) · [SDL3](docs/sdl.md) · [Win32 GUI](docs/win32.md) · [FFI & plugins](docs/ffi-plugins.md) ·
+[OpenGL](docs/opengl.md) · [QuickJS language reference](docs/quickjs.md)
 
-Other globals: `console`, `setTimeout/Interval/Immediate`, `queueMicrotask`, `performance`, `process` (argv, exit, exitCode,
-on('exit'), hrtime, …), `TextEncoder/Decoder`, `atob/btoa`, `Blob`, `fetch` (local files and `data:` URLs), `Image`,
-`createImageBitmap`, `FontFace`, `DOMMatrix`, `Event`/`MouseEvent`/`PointerEvent`/`KeyboardEvent`/`WheelEvent`, minimal
-`window`/`document`/`navigator`/`localStorage`. `document.getElementById(...)` and `querySelector('canvas')` return the global
-`canvas`, so typical browser demos work as-is. The `OniJS` namespace exposes `readFile`, `writeFile`, `loadFont`, `setTitle`, `quit`.
+## Examples (`examples/`)
+`hello.js`, `bounce.js`, `showcase.js` (Canvas 2D), `filters_canvas.js`, `window_control.js`, `image_http.js`, `fs_os_path.js`,
+`net_http_ws.js`, `net_tcp_udp.js`, `sdl_native.js`, `win32_gui.js`, `win32_advanced.js`, `cpp_native.js`, `opengl_*.js`.
 
-Extensions: `canvas.toBuffer(mime)` (ArrayBuffer), `canvas.save(path)`.
-
-## Canvas 2D coverage
-
-| Area | Status |
-|---|---|
-| Rects, paths, `arc/arcTo/ellipse/roundRect/bezier/quadratic`, `Path2D` (incl. SVG path strings, `addPath`) | ✅ |
-| `fill`/`stroke`/`clip` with nonzero & evenodd, `isPointInPath/Stroke` | ✅ |
-| Line width, caps, joins, miter limit, dashes + offset | ✅ |
-| Linear / radial (two-circle) / conic gradients, patterns (all repeat modes, `setTransform`) | ✅ |
-| `globalAlpha`, all 26 `globalCompositeOperation` modes (Porter-Duff + blend modes) | ✅ |
-| Shadows (`shadowBlur/Color/OffsetX/Y`) | ✅ |
-| `save/restore/reset`, full transform API, `getTransform` → `DOMMatrix`; path stays anchored across CTM changes (as the spec requires) | ✅ |
-| `drawImage` (3/5/9 arg), `imageSmoothingEnabled`, `ImageData`, `get/put/createImageData` | ✅ |
-| Text: `fillText/strokeText/measureText`, `font` shorthand, align/baseline, `letterSpacing`, kerning (`kern` table), `maxWidth`, system + custom fonts (`FontFace`) | ✅ Latin & other simple scripts |
-| `OffscreenCanvas`, `ImageBitmap`, `toDataURL/toBlob/convertToBlob`, PNG/JPEG/BMP/GIF/TGA decode | ✅ |
-| `filter` (`blur()`, `grayscale()`, …) | ⚠️ property is stored, **not applied yet** |
-| Complex text shaping (Bengali, Arabic, Devanagari, ligatures, bidi) | ❌ needs HarfBuzz (see roadmap) |
-| `fetch` over http(s), WebGL, WebAudio, DOM tree | ❌ not in scope yet |
-
-## How it works
-
+## Project layout
 ```
-script.js ── QuickJS ── bootstrap.js (DOM-ish compat layer) ── js_canvas.c (bindings)
-                                                                   │
-                       canvas core (src/canvas): path → flatten → stroke → raster → blit
-                                                                   │  premultiplied RGBA8 pixmap
-                                              runtime.c: timers, rAF, events, dirty-rect present
-                                                                   │
-                                              platform_sdl.c (window/input)  |  platform_null.c (headless)
+src/main.c               CLI
+src/runtime.c            QuickJS runtime, module loader, event loop, timers, rAF, present
+src/js_canvas.c          Canvas bindings         src/image_io.c   image decode/encode (stb)
+src/js_fs_os.c  src/js_net.c  src/js_ffi.c  src/js_sdl.c  src/js_win32.c    native modules
+src/canvas/              path, stroke, raster, paint, font, context  (the 2D engine, no JS/window)
+src/platform/            platform_sdl.c / platform_null.c
+src/js/bootstrap.js      JS compatibility layer (embedded)
+include/oni_plugin.h     native plugin SDK        plugins/oni_gl.c  OpenGL plugin
+tools/embed.c            embeds fonts/bootstrap/CA bundle into the binary
+third_party/             quickjs, stb, mongoose, mbedtls, sdl3 (headers/dll), certs
+tests/ bench/ examples/  tests, benchmarks, demos
 ```
 
-* **Rasterizer:** per-scanline *exact signed-area* coverage accumulation (the approach used by FreeType/font-rs) — true analytic
-  antialiasing with no supersampling, cost proportional to edges × rows. Sparse rows are split into spans so empty gaps are skipped.
-* **Stroker:** emits a union of consistently-oriented polygons (segment quads, join wedges, caps) filled with the non-zero rule;
-  handles any transform because stroking happens in user space.
-* **Compositing:** premultiplied 8-bit, SWAR (two channels per 32-bit op) source-over fast paths; exact Porter-Duff algebra for the rest.
-* **Presenting:** only the dirty rectangle is uploaded to an SDL streaming texture; frames are drawn only when something changed.
+## Status & limits
+* Complex text shaping (Arabic, Bengali, Devanagari, ligatures, bidi) is not implemented; Latin and other simple scripts work.
+* No DOM tree, WebGL or WebAudio (OpenGL via plugin, audio via `sdl`).
+* `win32` is Windows-only; `oni_gl` is WGL (Windows) only.
+* QuickJS is an interpreter: keep hot loops short or push them into native code.
 
-## Performance (single 2.3 GHz Xeon core, 1280×720 canvas, `-O2`)
+## Tests & benchmarks
+`make test` runs the suites in `tests/` (API conformance, robustness, std modules, networking, FFI, GL, Win32). `oni --headless bench/bench.js` measures rendering speed on your device.
 
-| Operation | time |
-|---|---|
-| `fillRect` 50×50 | 7 µs |
-| full-screen opaque / 10 %-alpha fill | 0.4 ms / 2.4 ms |
-| filled circle r=20 / r=100 | 7 µs / 48 µs |
-| 200 px line, 2 px wide | 18 µs |
-| `fillText`, 20 chars | 41 µs |
-| `drawImage` 64×64 (integer / fractional position) | 18 µs / 44 µs |
-| 1000 rects per frame | 2.6 ms |
-
-Run `oni --headless bench/bench.js` to measure your own device.
-
-## Tests
-
-`make test` runs `tests/api_test.mjs` (54 spec-behaviour checks: serialization, state, transforms, paths, strokes, gradients,
-compositing, image data, text, async) and `tests/robust_test.mjs` (18 hostile-input checks). Both also pass under
-`make DEBUG=1` (AddressSanitizer + UBSan, leak checking on).
-
-## Roadmap (in priority order)
-
-1. **Verify & polish the SDL window path** on Windows/macOS/Linux (the code compiles against SDL3 headers; it has not been run — see notes).
-2. **Run the Web Platform Tests** canvas suite and pixel-diff against Chrome to find the remaining compatibility gaps.
-3. **HarfBuzz + FreeType + SheenBidi + libunibreak** for complex scripts and font fallback; `filter` implementation.
-4. **SIMD** (SSE2/NEON) blend loops and multi-threaded tile rasterization; optional GPU backend behind the same `RowFn` interface.
-5. Android / iOS / WebAssembly targets; `oni build` (bytecode precompile, single-file packaging); optional JavaScriptCore backend for JIT-speed heavy scripts.
-
-## Layout
-
-```
-src/canvas/   path.c stroke.c raster.c paint.c context.c font.c     the 2D engine (no JS, no window)
-src/          runtime.c js_canvas.c image_io.c main.c                 runtime, bindings, CLI
-src/js/       bootstrap.js                                            web-compat layer (embedded into the binary)
-src/platform/ platform_sdl.c platform_null.c                          window/input backends
-tests/ bench/ examples/                                               tests, benchmarks, demos
-```
+## Licenses
+OniJS' own code: see the repository license. Bundled third-party components and their licenses: [THIRD_PARTY.md](THIRD_PARTY.md).
