@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define ONI_PLUGIN_ABI_VERSION 1
+#define ONI_PLUGIN_ABI_VERSION 2
 
 #ifdef _WIN32
 #define ONI_EXPORT __declspec(dllexport)
@@ -73,6 +73,11 @@ struct OniPluginAPI {
     OniVal (*val_arr)(void *ctx);
     void   (*arr_push)(void *ctx, OniVal arr, OniVal val);
     OniVal (*throw_err)(void *ctx, const char *msg);
+
+    /* Appended (ABI-compatible, check api->abi_version >= 2 before use):
+     * evaluates `code` (a global script that must evaluate to a function) and calls it with `arg`.
+     * Returns the call's result (or an exception value). */
+    OniVal (*eval_fn)(void *ctx, const char *code, size_t len, const char *filename, OniVal arg);
 };
 
 typedef int (*OniPluginInitFn)(const OniPluginAPI *api, void *ctx, OniVal exports);

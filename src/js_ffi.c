@@ -142,11 +142,22 @@ static OniVal p_throw(void *ctx, const char *msg) {
     return j2o(JS_ThrowTypeError((JSContext *)ctx, "%s", msg ? msg : "plugin error"));
 }
 
+static OniVal p_eval_fn(void *ctx, const char *code, size_t len, const char *file, OniVal arg) {
+    JSContext *c = (JSContext *)ctx;
+    JSValue fn = JS_Eval(c, code, len, file ? file : "<plugin>", JS_EVAL_TYPE_GLOBAL);
+    if (JS_IsException(fn)) return j2o(fn);
+    JSValue a = o2j(arg);
+    JSValue r = JS_Call(c, fn, JS_UNDEFINED, 1, &a);
+    JS_FreeValue(c, fn);
+    return j2o(r);
+}
+
 const OniPluginAPI g_oni_plugin_api = {
     ONI_PLUGIN_ABI_VERSION,
     p_export_fn, p_export_val,
     p_argc, p_arg_i32, p_arg_i64, p_arg_f64, p_arg_bool, p_arg_str, p_free_str, p_arg_bytes,
-    p_undef, p_null, p_bool, p_i32, p_i64, p_f64, p_str, p_bytes, p_obj, p_obj_set, p_arr, p_arr_push, p_throw
+    p_undef, p_null, p_bool, p_i32, p_i64, p_f64, p_str, p_bytes, p_obj, p_obj_set, p_arr, p_arr_push, p_throw,
+    p_eval_fn
 };
 
 static dl_handle_t dl_open_utf8(const char *path) {
